@@ -2029,7 +2029,7 @@ static bool zebra_evpn_es_br_port_dplane_clear(struct zebra_evpn_es *es)
 
 	memset(&sph_filters, 0, sizeof(sph_filters));
 	dplane_br_port_update(es->zif->ifp, false /* non_df */, 0, sph_filters,
-			      0 /* backup_nhg_id */);
+			      0 /* backup_nhg_id */, 0);
 	return true;
 }
 
@@ -2089,7 +2089,7 @@ static bool zebra_evpn_es_br_port_dplane_update(struct zebra_evpn_es *es,
 	}
 
 	dplane_br_port_update(es->zif->ifp, !!(es->flags & ZEBRA_EVPNES_NON_DF),
-			      sph_filter_cnt, sph_filters, backup_nhg_id);
+			      sph_filter_cnt, sph_filters, backup_nhg_id, 0);
 
 	return true;
 }
