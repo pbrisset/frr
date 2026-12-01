@@ -6417,6 +6417,19 @@ static void zebra_vxlan_l3vni_neigh_replay(void)
 	zebra_neigh_l3_replay();
 }
 
+static void zebra_vxlan_l3vni_neigh_disable(struct zebra_vrf *zvrf)
+{
+	if (!zvrf->advertise_l3vni_neigh)
+		return;
+
+	/* Prevent the ES base selection from re-acquiring an L3 singleton
+	 * while its ES and neighbor references are being released.
+	 */
+	zvrf->advertise_l3vni_neigh = 0;
+	zebra_evpn_es_l3vni_base_evpn_clear();
+	zebra_evpn_l3vni_neigh_flush_all();
+}
+
 /*
  * Handle message from client to learn (or stop learning) about VNIs and MACs.
  * When enabled, the VNI hash table will be built and MAC FDB table read;
@@ -6455,12 +6468,9 @@ void zebra_vxlan_advertise_all_vni(ZAPI_HANDLER_ARGS)
 	 * The MAC->port cache is kept: it is inert while disabled and lets a
 	 * re-enable replay the RT-2s with their ESI.
 	 */
-	if (zvrf->advertise_l3vni_neigh && !l3vni_neigh) {
-		zvrf->advertise_l3vni_neigh = 0;
-		zebra_evpn_es_l3vni_base_evpn_clear();
-		zebra_evpn_l3vni_neigh_flush_all();
-	}
-	if (l3vni_neigh)
+	if (!l3vni_neigh)
+		zebra_vxlan_l3vni_neigh_disable(zvrf);
+	else
 		zvrf->advertise_l3vni_neigh = 1;
 
 	if (zvrf->advertise_all_vni == advertise)
@@ -6548,6 +6558,9 @@ void zebra_vxlan_cleanup_tables(struct zebra_vrf *zvrf)
 {
 	struct zebra_vrf *evpn_zvrf = zebra_vrf_get_evpn();
 
+	if (zvrf == evpn_zvrf)
+		zebra_vxlan_l3vni_neigh_disable(zvrf);
+
 	hash_iterate(zvrf->evpn_table, zebra_evpn_vxlan_cleanup_all, zvrf);
 	zebra_vxlan_cleanup_sg_table(zvrf);
 
@@ -6560,8 +6573,14 @@ void zebra_vxlan_close_tables(struct zebra_vrf *zvrf)
 {
 	if (!zvrf)
 		return;
+	if (zvrf == zebra_vrf_get_evpn())
+		zebra_vxlan_l3vni_neigh_disable(zvrf);
+
 	hash_iterate(zvrf->evpn_table, zebra_evpn_vxlan_cleanup_all, zvrf);
 	hash_clean_and_free(&zvrf->evpn_table, NULL);
+	if (zrouter.evpn_vrf == zvrf)
+		zrouter.evpn_vrf = NULL;
+
 	if (zvrf->vxlan_sg_table) {
 		zebra_vxlan_cleanup_sg_table(zvrf);
 		hash_clean_and_free(&zvrf->vxlan_sg_table, NULL);
